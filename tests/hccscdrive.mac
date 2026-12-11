@@ -1,0 +1,121 @@
+ROUTINE hccscdrive
+hccscdrive ; Test driver for HCC.SourceControl. Drives the hooks through the same server entry points the
+    ; editors use: the %Atelier_v1_Utils.Extension queries (menus, user actions) and the Interoperability
+    ; editors' own save callback. Pages of HCC.SourceControl.UI are rendered with a stand-in %request.
+    quit
+
+    ; Prints the source control menu for a document: label, enabled (1/0).
+menu(doc="") public {
+    set rs=##class(%SQL.Statement).%ExecDirect(,"select * from %Atelier_v1_Utils.Extension_GetMenus(?,?,?)","main",doc,"")
+    while rs.%Next() {
+        set menus=##class(%DynamicAbstractObject).%FromJSON(rs.%Get("items"))
+        set it=menus.%GetIterator()
+        while it.%GetNext(,.m) {
+            if m.separator { write "  ---",! continue }
+            write "  ",m.name," [",m.enabled,"]",!
+        }
+    }
+}
+
+    ; Selects a menu item; prints and returns the action and its target.
+act(item,doc="") public {
+    set rs=##class(%SQL.Statement).%ExecDirect(,"select * from %Atelier_v1_Utils.Extension_UserAction(?,?,?,?)",0,"%SourceMenu,"_item,doc,"")
+    if rs.%SQLCODE<0 write "SQL ",rs.%SQLCODE," ",rs.%Message,! quit ""
+    do rs.%Next()
+    write "action=",rs.action," reload=",rs.reload,!
+    if rs.target'="" write "target: ",rs.target,!
+    if rs.message'="" write "message: ",rs.message,!
+    if rs.errorText'="" write "error: ",rs.errorText,!
+    quit rs.action_"|"_rs.target
+}
+
+    ; Answers the dialog of a menu item (1 = yes/OK).
+after(item,doc="",answer=1,msg="") public {
+    set rs=##class(%SQL.Statement).%ExecDirect(,"select * from %Atelier_v1_Utils.Extension_AfterUserAction(?,?,?,?,?)",0,"%SourceMenu,"_item,doc,answer,msg)
+    if rs.%SQLCODE<0 write "SQL ",rs.%SQLCODE," ",rs.%Message,! quit
+    do rs.%Next()
+    if rs.message'="" write "message: ",rs.message,!
+    if rs.errorText'="" write "error: ",rs.errorText,!
+    write "reload=",rs.reload,!
+}
+
+    ; Saves a class the way the Interoperability editors do: OnBeforeSave (which may refuse), write,
+    ; compile, OnAfterSave. text is the whole UDL source.
+save(class,text) public {
+    set sc=##class(%Api.InteropEditors.Utils).CallSourceControlCallback(class,"OnBeforeSave",.out,.uses,.inst,1)
+    if 'sc write "SAVE REFUSED: ",$system.Status.GetErrorText(sc),! quit 0
+    kill l set n=$length(text,$char(10)) for i=1:1:n set l(i)=$piece(text,$char(10),i)
+    set l(0)=n
+    set sc=##class(%Atelier.v1.Utils.TextServices).SetTextFromArray(.l,0,class_".CLS","CLS")
+    if 'sc write "write failed: ",$system.Status.GetErrorText(sc),! quit 0
+    set sc=$system.OBJ.Compile(class,"ck-d")
+    if 'sc write "compile: ",$system.Status.GetErrorText(sc),!
+    set sc=##class(%Api.InteropEditors.Utils).CallSourceControlCallback(class,"OnAfterSave",.out,.uses,.inst)
+    if 'sc write "OnAfterSave: ",$system.Status.GetErrorText(sc),! quit 0
+    write "saved ",class,!
+    quit 1
+}
+
+    ; Saves a class from a UDL file.
+savefile(class,file) public {
+    set f=##class(%Stream.FileCharacter).%New() do f.LinkToFile(file) set f.TranslateTable="UTF8"
+    set text="" while 'f.AtEnd { set text=text_f.Read(32000) }
+    set text=$translate(text,$char(13))
+    quit $$save(class,$zstrip(text,">",$char(10)))
+}
+
+    ; Edits a class in place: replaces old with new in its source and saves it like an editor.
+edit(class,old,new) public {
+    kill l do ##class(%Atelier.v1.Utils.TextServices).GetTextAsArray(class_".CLS",0,.l)
+    set text="" for i=1:1:l(0) set text=text_$select(i>1:$char(10),1:"")_l(i)
+    if text'[old write "edit: text not found",! quit 0
+    quit $$save(class,$replace(text,old,new))
+}
+
+    ; Deletes a class the way an editor does.
+delete(class) public {
+    new %SourceControl
+    do ##class(%Studio.SourceControl.Interface).SourceControlCreate($username,"",.created,.flags,.user)
+    set sc=%SourceControl.OnBeforeDelete(class_".CLS")
+    if 'sc write "DELETE REFUSED: ",$system.Status.GetErrorText(sc),! quit 0
+    do $system.OBJ.Delete(class,"-d")
+    do %SourceControl.OnAfterDelete(class_".CLS")
+    write "deleted ",class,!
+    quit 1
+}
+
+    ; Renders one page of HCC.SourceControl.UI to /tmp/hccsc-pages/<file>.html.
+    ; params: "name=value&name=value" (values URL-encoded); method GET or POST.
+page(view,item="",method="GET",params="",file="") public {
+    new %request,%response,%session
+    set ns=$namespace
+    set %request=##class(%CSP.Request).%New()
+    set %request.Method=method
+    set %request.Data("view",1)=view,%request.Data("Namespace",1)=ns
+    if item'="" set %request.Data("item",1)=item
+    for i=1:1:$length(params,"&") {
+        set kv=$piece(params,"&",i)
+        continue:kv=""
+        set %request.Data($piece(kv,"="),1)=$zconvert($piece(kv,"=",2,*),"I","URL")
+    }
+    set %response=##class(%CSP.Response).%New()
+    if file="" set file=view_$select(method="POST":"-post",1:"")
+    do ##class(%File).CreateDirectoryChain("/tmp/hccsc-pages")
+    set path="/tmp/hccsc-pages/"_file_".html"
+    open path:"WNS":5 else  write "cannot open ",path,! quit
+    use path
+    do ##class(HCC.SourceControl.UI).OnPage()
+    close path
+    set $namespace=ns
+    write "page ",path,!
+}
+
+    ; Prints the namespace's source control state.
+state() public {
+    write "task=",$get(^IRIS.HCC.SourceControl("Task"),"(general work)"),!
+    set n="" for { set n=$order(^IRIS.HCC.SourceControl("Item",n)) quit:n=""
+        write "  ",n," onGitLab=",$get(^IRIS.HCC.SourceControl("Item",n,"OnGitLab"))," dirty=",$get(^IRIS.HCC.SourceControl("Item",n,"Dirty"))," deleted=",$get(^IRIS.HCC.SourceControl("Item",n,"Deleted"))," path=",$get(^IRIS.HCC.SourceControl("Item",n,"Path"))," last=",$extract($get(^IRIS.HCC.SourceControl("Item",n,"LastCommit")),1,8),!
+    }
+    set n="" for { set n=$order(^IRIS.HCC.SourceControl("Conflict",n)) quit:n=""  write "  CONFLICT ",n,$select($get(^IRIS.HCC.SourceControl("Conflict",n,"TheirsDeleted")):" (deleted there)",1:""),! }
+    set b="" for { set b=$order(^IRIS.HCC.SourceControl("TaskHead",b),1,h) quit:b=""  write "  head ",b,"=",$extract(h,1,8)," base=",$extract($get(^IRIS.HCC.SourceControl("TaskBase",b)),1,8),! }
+}

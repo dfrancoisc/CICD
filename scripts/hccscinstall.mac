@@ -1,0 +1,79 @@
+ROUTINE hccscinstall
+hccscinstall ; Admin checklist for HCC.SourceControl (README steps 1-6). Loaded into %SYS by install.sh, run, then deleted.
+    quit
+run(ns,owner,stage,ca,ssl,gitlab,project,branch,history) public {
+    set ok=0
+    do {
+        ; 1. error messages + include file, then compile, in the target namespace
+        set $namespace=ns
+        set sc=##class(%MessageDictionary).Import(stage_"/HCCSourceControl-en.xml")
+        if 'sc { write "import messages: ",$system.Status.GetErrorText(sc),! quit }
+        set sc=##class(%MessageDictionary).GenerateInclude("HCC.SourceControl.Errors","-d","HCCSourceControl",1)
+        if 'sc { write "include file: ",$system.Status.GetErrorText(sc),! quit }
+        set sc=$system.OBJ.LoadDir(stage_"/src","ck-d",.err,1)
+        if 'sc { write "compile: ",$system.Status.GetErrorText(sc),! quit }
+        write "compiled HCC.SourceControl in ",ns,!
+        set $namespace="%SYS"
+        ; 2. map the package to %ALL so the classes, and the UI page served from %SYS, resolve everywhere
+        set sc=##class(Config.Namespaces).Get(ns,.np)
+        if 'sc { write "namespace: ",$system.Status.GetErrorText(sc),! quit }
+        if '##class(Config.Namespaces).Exists("%ALL") {
+            kill p set p("Globals")=np("Globals"),p("Routines")=np("Routines")
+            set sc=##class(Config.Namespaces).Create("%ALL",.p)
+            if 'sc { write "%ALL: ",$system.Status.GetErrorText(sc),! quit }
+        }
+        if '##class(Config.MapPackages).Exists("%ALL","HCC.SourceControl") {
+            kill p set p("Database")=np("Routines")
+            set sc=##class(Config.MapPackages).Create("%ALL","HCC.SourceControl",.p)
+            if 'sc { write "package mapping: ",$system.Status.GetErrorText(sc),! quit }
+        }
+        write "HCC.SourceControl mapped to %ALL from database ",np("Routines"),!
+        ; 3. enable the source control class
+        set sc=##class(%Studio.SourceControl.Interface).SourceControlClassSet("HCC.SourceControl.Hooks",ns)
+        if 'sc { write "enable: ",$system.Status.GetErrorText(sc),! quit }
+        ; 4. the namespace's owner
+        set ^%SYS("HCCSourceControl",ns)=owner
+        ; 5. the six settings, shared by every namespace
+        set ^%SYS("HCCSourceControl","GitLabBaseURL")=gitlab
+        set ^%SYS("HCCSourceControl","GitLabProjectID")=project
+        set ^%SYS("HCCSourceControl","SSLConfiguration")=ssl
+        set ^%SYS("HCCSourceControl","WalletCollection")="%HCC_SourceControl"
+        set ^%SYS("HCCSourceControl","DefaultBranch")=branch
+        set ^%SYS("HCCSourceControl","LocalHistoryLimit")=history
+        if (ssl'="")&&(ca'="") {
+            set keep=##class(%File).NormalizeFilename("hccsc-"_ssl_"-ca.pem",##class(%File).ManagerDirectory())
+            do ##class(%File).CopyFile(ca,keep,1)
+            kill p set p("CAFile")=keep,p("Description")="GitLab for HCC.SourceControl",p("Type")=0,p("VerifyPeer")=1,p("Enabled")=1
+            if ##class(Security.SSLConfigs).Exists(ssl) {
+                set sc=##class(Security.SSLConfigs).Modify(ssl,.p)
+            } else {
+                set sc=##class(Security.SSLConfigs).Create(ssl,.p)
+            }
+            if 'sc { write "SSL configuration: ",$system.Status.GetErrorText(sc),! quit }
+        }
+        ; 6. the GitLab token, one secret per namespace
+        if '##class(%Wallet.Collection).Exists("%HCC_SourceControl") {
+            set sc=##class(%Wallet.Collection).Create("%HCC_SourceControl",{"EditResource":"%Admin_Secure","UseResource":"%Development"})
+            if 'sc { write "wallet collection: ",$system.Status.GetErrorText(sc),! quit }
+        }
+        set f=##class(%Stream.FileCharacter).%New()
+        do f.LinkToFile(stage_"/token")
+        set token=$zstrip(f.Read(1000),"<>WC")
+        kill f
+        set name="%HCC_SourceControl."_ns
+        set exists=0
+        try { set exists=(##class(%Wallet.KeyValue).GetSecretValue(name)'="") } catch { set exists=0 }
+        if exists {
+            set sc=##class(%Wallet.KeyValue).UpdateSecret(name,{"token":(token)})
+        } else {
+            set sc=##class(%Wallet.KeyValue).Create(name,{"Secret":{"token":(token)},"AllowedHosts":($listbuild($piece(gitlab,":",1))),"Usage":["HTTP"],"RequireTLS":true})
+        }
+        if 'sc { write "token secret: ",$system.Status.GetErrorText(sc),! quit }
+        write "settings, owner (",owner,") and token secret ",name," are in place",!
+        set ok=1
+    } while 0
+    do ##class(%File).Delete(stage_"/token")
+    set $namespace="%SYS"
+    write $select(ok:"INSTALL OK",1:"INSTALL FAILED"),!
+    quit ok
+}

@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Error messages for HCC.SourceControl (Message Dictionary domain HCCSourceControl).
+  Import into every namespace that compiles HCC.SourceControl, then generate the include file:
+    Do ##class(%MessageDictionary).Import("/path/to/HCCSourceControl-en.xml")
+    Do ##class(%MessageDictionary).GenerateInclude("HCC.SourceControl.Errors", "-d", "HCCSourceControl", 1)
+  Each Name becomes the macro $$$HCCSourceControl<Name>, used as $$$ERROR($$$HCCSourceControl<Name>, args...).
+  The text is what the user sees, so it speaks the same plain language as the menu.
+-->
+<MsgFile Language="en">
+<MsgDomain Domain="HCCSourceControl">
+<Message Id="1" Name="NotConfigured">Contact your administrator: source control is not set up yet (the setting "%1" is missing).</Message>
+<Message Id="2" Name="NoOwner">Contact your administrator: no one has been assigned to work in namespace %1 yet.</Message>
+<Message Id="3" Name="NotOwner">Contact your administrator: namespace %1 is assigned to %2, so you can look but not change anything.</Message>
+<Message Id="4" Name="Unreachable">The shared copy of your work could not be reached (%1). Try again in a moment, or contact your administrator.</Message>
+<Message Id="5" Name="Refused">The shared copy of your work refused the request (%1): %2</Message>
+<Message Id="6" Name="NotOnTask">You are not working on a task right now.</Message>
+<Message Id="7" Name="NothingToSave">You have no unsaved changes.</Message>
+<Message Id="8" Name="DescriptionRequired">Please describe what you changed before saving.</Message>
+<Message Id="9" Name="TaskNameRequired">Please give the task a name, using letters, numbers and spaces.</Message>
+<Message Id="10" Name="TaskExists">There is already a task called "%1". Pick another name.</Message>
+<Message Id="11" Name="TaskGone">The task "%1" no longer exists. It may have been finished or removed by someone else.</Message>
+<Message Id="12" Name="ConflictsPending">Some of your changes clash with changes made elsewhere. Choose Get Changes and sort them out first.</Message>
+<Message Id="13" Name="ChangedElsewhere">%1 was changed elsewhere since you last got changes. Choose Get Changes, then try again.</Message>
+<Message Id="14" Name="CannotFinish">Your task could not be finished yet: %1 The task is still open, so you can try again later or ask for help.</Message>
+<Message Id="15" Name="WriteFailed">%1 could not be updated: %2</Message>
+<Message Id="16" Name="UnknownNamespace">There is no namespace called %1, or you cannot use it.</Message>
+<Message Id="17" Name="VersionGone">That version is no longer available.</Message>
+<Message Id="18" Name="MergeUnavailable">These two versions differ outside the part that can be combined, so you can only keep one of them whole.</Message>
+<Message Id="19" Name="NoConflict">There is nothing left to sort out for %1.</Message>
+<Message Id="20" Name="SaveFirst">You have unsaved changes. Choose Save My Work or Undo My Changes first.</Message>
+<Message Id="21" Name="ReplyRequired">Please type a reply before posting it.</Message>
+<Message Id="22" Name="NotReviewed">Your task has not been shared for review yet, so there is no feedback to reply to.</Message>
+</MsgDomain>
+</MsgFile>
