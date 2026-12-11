@@ -23,7 +23,7 @@ source control menu goes through `%Atelier_v1_Utils.Extension_*` and
 | `scripts/install.sh`, `scripts/hccscinstall.mac` | Runs Admin setup steps 1-6 against a namespace in a running IRIS container. |
 | `scripts/ci-compile.sh` | Compiles everything in a running IRIS container (used by CI; works locally too). |
 | `tests/` | Test driver and demo classes (see Testing). Never install them outside a test namespace. |
-| `.github/workflows/ci.yml` | Compiles the classes in an IRIS for Health container on every push and pull request. |
+| `.github/workflows/ci.yml` | Compiles the classes in an IRIS for Health community container on every push and pull request (checked on 2026.1 and 2026.3). |
 | `docs/img/` | Screens the UI is built to match. |
 
 ## Quick install (container)
