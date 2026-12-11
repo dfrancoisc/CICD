@@ -33,13 +33,22 @@ run(ns,owner,stage,ca,ssl,gitlab,project,branch,history) public {
         if 'sc { write "enable: ",$system.Status.GetErrorText(sc),! quit }
         ; 4. the namespace's owner
         set ^%SYS("HCCSourceControl",ns)=owner
-        ; 5. the six settings, shared by every namespace
-        set ^%SYS("HCCSourceControl","GitLabBaseURL")=gitlab
-        set ^%SYS("HCCSourceControl","GitLabProjectID")=project
-        set ^%SYS("HCCSourceControl","SSLConfiguration")=ssl
-        set ^%SYS("HCCSourceControl","WalletCollection")="%HCC_SourceControl"
-        set ^%SYS("HCCSourceControl","DefaultBranch")=branch
-        set ^%SYS("HCCSourceControl","LocalHistoryLimit")=history
+        ; 5. the six settings: shared by every namespace, except that a value differing from one another
+        ;    namespace already shares becomes this namespace's own override (^SYS), not a change for all
+        kill set
+        set set("GitLabBaseURL")=gitlab,set("GitLabProjectID")=project,set("SSLConfiguration")=ssl
+        set set("WalletCollection")="%HCC_SourceControl",set("DefaultBranch")=branch,set("LocalHistoryLimit")=history
+        set name=""
+        for {
+            set name=$order(set(name)) quit:name=""
+            if '$data(^%SYS("HCCSourceControl",name))||(^%SYS("HCCSourceControl",name)=set(name)) {
+                set ^%SYS("HCCSourceControl",name)=set(name)
+                kill ^|ns|SYS("HCCSourceControl",name)
+            } else {
+                set ^|ns|SYS("HCCSourceControl",name)=set(name)
+                write name," = ",set(name)," for ",ns," only (other namespaces keep ",^%SYS("HCCSourceControl",name),")",!
+            }
+        }
         if (ssl'="")&&(ca'="") {
             set keep=##class(%File).NormalizeFilename("hccsc-"_ssl_"-ca.pem",##class(%File).ManagerDirectory())
             do ##class(%File).CopyFile(ca,keep,1)

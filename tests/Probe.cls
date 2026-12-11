@@ -11,6 +11,12 @@ ClassMethod OverlapText() As %String
     Quit warning
 }
 
+/// Runs the scan for changes made outside the editors now.
+ClassMethod Scan()
+{
+    Do ..ScanOutside(1)
+}
+
 /// GitLab path for an internal name, and back.
 ClassMethod RoundTrip(name As %String) As %String
 {

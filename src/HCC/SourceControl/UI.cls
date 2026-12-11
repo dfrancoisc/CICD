@@ -37,6 +37,7 @@ ClassMethod OnPage() As %Status
             Do ..Foot()
             Quit
         }
+        Do ..ScanOutside()
         Set notice = "", kind = "ok"
         If %request.Method = "POST" {
             Set sc = ..CheckNonce()

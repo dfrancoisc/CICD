@@ -261,11 +261,14 @@ ClassMethod MarkDeleted(name As %String) [ Private ]
 }
 
 /// The item now matches GitLab at <var>commit</var>: clean, linked to <var>path</var>, history dropped.
+/// Also keeps a fingerprint of its text, so <method>ScanOutside</method> can tell a real change made
+/// outside the editors from a mere rewrite or recompile.
 ClassMethod MarkSynced(name As %String, path As %String, commit As %String) [ Private ]
 {
     Set ^IRIS.HCC.SourceControl("Item", name, "OnGitLab") = 1
     Set ^IRIS.HCC.SourceControl("Item", name, "Path") = path
     Set ^IRIS.HCC.SourceControl("Item", name, "LastCommit") = commit
+    Set ^IRIS.HCC.SourceControl("Item", name, "Hash") = ..Fingerprint(name)
     Kill ^IRIS.HCC.SourceControl("Item", name, "Dirty")
     Kill ^IRIS.HCC.SourceControl("Item", name, "Deleted")
     Kill ^IRIS.HCC.SourceControl("History", name)
@@ -311,6 +314,79 @@ ClassMethod Snapshot(name As %String, text As %String) As %Status [ Private ]
 ClassMethod HasHistory(name As %String) As %Boolean [ Private ]
 {
     Return $Get(^IRIS.HCC.SourceControl("History", name, "Next"), 1) > $Get(^IRIS.HCC.SourceControl("History", name, "First"), 1)
+}
+
+/// A fingerprint of the document's current text, or "" when it cannot be read.
+ClassMethod Fingerprint(name As %String) As %String [ Private ]
+{
+    If $$$ISERR(..GetDocText(name, .text)) Return ""
+    Return $System.Encryption.Base64Encode($System.Encryption.SHA1Hash($ZConvert(text, "O", "UTF8")))
+}
+
+/// The document types <method>ScanOutside</method> looks at: classes (productions, transformations,
+/// business processes and rules are classes), routines, include files, lookup tables and HL7/X12 schemas.
+Parameter SCANTYPES = "cls,mac,inc,lut,hl7,x12";
+
+/// Picks up changes made outside the editors -- by an AI agent such as the Agentic Integration Builder,
+/// a terminal script, a package install -- which never pass through the save hooks.
+/// <p>The first scan only records a baseline: what already exists when source control is switched on is
+/// left alone. After that, every document created or changed (its text, not just its time stamp) since
+/// the previous scan becomes an unsaved change, and a document on GitLab that disappeared becomes an
+/// unsaved deletion. Writes this tool makes itself (Get Changes, Undo...) are not counted: their text
+/// matches the fingerprint kept by <method>MarkSynced</method>. Runs at most every few seconds unless
+/// <var>force</var> is set.</p>
+ClassMethod ScanOutside(force As %Boolean = 0) [ Private ]
+{
+    Set now = $ZDateTime($Horolog, 3), tick = $ZTimeStamp
+    Set tick = ($Piece(tick, ",") * 86400) + $Piece(tick, ",", 2)
+    If 'force && ((tick - $Get(^IRIS.HCC.SourceControl("Scan", "Tick"), 0)) < 5) Return
+    Set ^IRIS.HCC.SourceControl("Scan", "Tick") = tick
+    Set baseline = '$Data(^IRIS.HCC.SourceControl("Scan", "Since"))
+    Set last = $Get(^IRIS.HCC.SourceControl("Scan", "Last"), now)
+    Set rs = ##class(%ResultSet).%New("%Library.RoutineMgr:StudioOpenDialog")
+    For t = 1:1:$Length(..#SCANTYPES, ",") {
+        ; Spec, Dir, OrderBy, SystemFiles, Flat, NotStudio, ShowGenerated, Filter, RoundTime, Mapped
+        Continue:'rs.Execute("*."_$Piece(..#SCANTYPES, ",", t), 1, 1, 0, 1, 0, 0, "", 0, 0)
+        While rs.Next() {
+            Set name = ..NormalizeName(rs.Get("Name"))
+            Continue:'..IsTrackable(name)
+            Set seen(name) = "", date = rs.Get("Date")
+            If baseline {
+                Set ^IRIS.HCC.SourceControl("Scan", "Known", name) = ""
+                Continue
+            }
+            If $Data(^IRIS.HCC.SourceControl("Item", name)) {
+                Continue:..IsDirty(name)
+                Continue:'$Get(^IRIS.HCC.SourceControl("Item", name, "OnGitLab"))
+                ; unchanged since the previous scan: nothing to compare
+                Continue:((date '= "") && (last ] date))
+                Set hash = ..Fingerprint(name)
+                Continue:((hash '= "") && (hash = $Get(^IRIS.HCC.SourceControl("Item", name, "Hash"))))
+                Do ..MarkEdited(name)
+            } Else {
+                ; there before source control was switched on, and not touched since
+                Continue:($Data(^IRIS.HCC.SourceControl("Scan", "Known", name)) && ((date = "") || ($Get(^IRIS.HCC.SourceControl("Scan", "Since")) ] date)))
+                Do ..MarkEdited(name)
+            }
+        }
+    }
+    If baseline {
+        Set ^IRIS.HCC.SourceControl("Scan", "Since") = now
+    } Else {
+        ; deleted outside the editors: a document of a scanned type that is on GitLab but gone here
+        Set name = ""
+        For {
+            Set name = $Order(^IRIS.HCC.SourceControl("Item", name))
+            Quit:name=""
+            Continue:$Data(seen(name))
+            Continue:'$Get(^IRIS.HCC.SourceControl("Item", name, "OnGitLab"))
+            Continue:$Get(^IRIS.HCC.SourceControl("Item", name, "Deleted"))
+            Continue:(("," _ ..#SCANTYPES _ ",") '[ ("," _ $ZConvert($Piece(name, ".", *), "L") _ ","))
+            Continue:##class(%Library.RoutineMgr).Exists(name)
+            Do ..MarkDeleted(name)
+        }
+    }
+    Set ^IRIS.HCC.SourceControl("Scan", "Last") = now
 }
 
 /// Number of items waiting in conflict resolution.

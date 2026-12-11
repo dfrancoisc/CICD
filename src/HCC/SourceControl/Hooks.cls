@@ -90,6 +90,7 @@ Method OnMenuItem(MenuName As %String, InternalName As %String, SelectedText As 
     Quit:item="" $$$OK
     Set DisplayName = ..Label(item)
     Try {
+        Do ..ScanOutside()
         Set name = ..NormalizeName(InternalName)
         Set onTask = (..CurrentTask() '= "")
         Set Enabled = $Case(item,
@@ -179,6 +180,7 @@ Method UserAction(Type As %Integer, Name As %String, InternalName As %String, Se
             Quit
         }
         Set item = $Piece(Name, ",", 2)
+        Do ..ScanOutside(1)
         If $ListFind($ListBuild("SeeWhatIveChanged", "SwitchTask", "WhosWorkingOnWhat", "ViewTaskHistory", "SeeReviewFeedback", "ViewDocumentHistory"), item) {
             Set Action = 2
             Set Target = ..PageURL($Case(item, "SeeWhatIveChanged": "changes", "SwitchTask": "switchtask", "WhosWorkingOnWhat": "who", "ViewTaskHistory": "history", "SeeReviewFeedback": "feedback", : "documenthistory"), $Select(item = "ViewDocumentHistory": "&item="_..EncodePart(name), 1: ""))
@@ -267,6 +269,7 @@ Method AfterUserAction(Type As %Integer, Name As %String, InternalName As %Strin
     Set name = ..NormalizeName(InternalName)
     Set sc = $$$OK
     Try {
+        Do ..ScanOutside(1)
         If item = "SaveMyWork" {
             Set sc = ..SaveWork(Msg, .count)
             If $$$ISOK(sc) Write $$$FormatText($$$Text("Your work is saved (%1 item(s)).", "HCCSourceControl", "en-us"), count), !

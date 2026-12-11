@@ -81,6 +81,24 @@ new file; SetUpFromGitLab and its re-run; refusals for a user who is not the nam
 
 All three classes are `[ Hidden ]`; `Hooks` and `UI` are also `[ Final ]`.
 
+### Changes made outside an editor
+
+Source control hooks run only when an editor saves or deletes a document. Classes written any
+other way -- `%Dictionary` objects, `$System.OBJ.Load`, an AI agent such as the Agentic
+Integration Builder -- never reach `OnAfterSave`. `Utils::ScanOutside()` catches them: before a
+menu is built (at most once every 5 seconds), before and after each menu action, and when a web
+page opens, it lists the namespace's `cls`, `mac`, `inc`, `lut`, `hl7` and `x12` documents with
+`%Library.RoutineMgr:StudioOpenDialog` and compares them with what source control knows:
+
+- an item saved to GitLab whose text no longer matches the SHA-1 fingerprint stored when it was
+  last synced is marked changed;
+- an item source control has never seen, and that did not exist when the first scan took its
+  baseline, is marked new;
+- an item saved to GitLab that no longer exists is marked deleted.
+
+The first scan in a namespace only records a baseline, so installing into a namespace that is
+already full of code does not mark everything as new.
+
 ## Admin setup
 
 Required, in order:
@@ -260,6 +278,10 @@ GitLab at all.
 | `^IRIS.HCC.SourceControl("Conflict", name, "TheirsDeleted")` | Boolean. The remote copy was deleted entirely rather than changed -- there's no `"Theirs"` content, just the fact that it's gone. |
 | `^IRIS.HCC.SourceControl("Conflict", name, "TheirsCommit")` | Commit SHA `"Theirs"` came from; applied to `LastCommit` once resolved. Absent when `"TheirsDeleted"` is set. |
 
+| `^IRIS.HCC.SourceControl("Item", internalName, "Hash")` | Base64 SHA-1 of the item's text when it last synced; how `ScanOutside()` notices changes made outside an editor. |
+| `^IRIS.HCC.SourceControl("Scan", "Known", internalName)` / `("Scan", "Since")` | The baseline: items that existed when the first scan ran, and when that was. |
+| `^IRIS.HCC.SourceControl("Scan", "Last")` / `("Scan", "Tick")` | When the last full scan finished, and the throttle for the next one. |
+
 Snapshots are destroyed once an item syncs (push or pull) -- they only matter *between*
 syncs, capped at `LocalHistoryLimit` per item (oldest dropped first).
 
@@ -271,7 +293,7 @@ One subscript level, two meanings -- a namespace name, or one of the six setting
 |---|---|
 | `^%SYS("HCCSourceControl", <namespace name>)` | The username this namespace is locked to. Admin-assigned only; no end-user code path sets it. |
 | `^%SYS("HCCSourceControl", <setting name>)` | Shared default for one of the six settings (`GitLabBaseURL`, `GitLabProjectID`, `SSLConfiguration`, `WalletCollection`, `DefaultBranch`, `LocalHistoryLimit`). |
-| `^SYS("HCCSourceControl", <setting name>)` | Per-namespace override, checked *before* the `^%SYS` default (`Utils::RequiredSetting()`). |
+| `^SYS("HCCSourceControl", <setting name>)` | Per-namespace override, checked *before* the `^%SYS` default (`Utils::RequiredSetting()`). The installer writes one when a namespace is installed with a value that differs from the shared default another namespace already uses (for example a second GitLab project), instead of changing the default for every namespace. |
 
 No real collision risk -- a namespace would need to be named exactly one of the six setting
 names to collide.
